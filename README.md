@@ -1,10 +1,25 @@
-![Rusty Council](docs/images/banner.svg)
-
-# Council
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Council: Compare answers and highlight points of disagreement"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Council</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#review-a-set-of-answers">Review a set of answers</a> &middot; <a href="#privacy-and-shortcuts">Shortcuts</a> &middot; <a href="#build-locally">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Council/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Compare answers you already have. Council runs locally on Windows, lines up similar claims and lists the original passages beneath a comparison table. It does **not** call a model, send a prompt, check facts or rate answers.
 
-[Download the latest Windows release](https://github.com/rusty-win-tools/Council/releases/latest). Extract the x64 or ARM64 archive and run `Council.exe`. No account, model server or API key is needed.
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Council/releases/latest/download/Council-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Council/releases/latest/download/Council-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Council/releases/latest/download/Council-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Council/releases/latest/download/Council-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Council** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Council.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Council/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt` (portable files) or `MSI-SHA256SUMS.txt` (installers).
+
+No account, model server or API key is needed.
 
 ## Review a set of answers
 
@@ -47,3 +62,16 @@ cargo clippy --all-targets --locked -- -D warnings
 ```
 
 The release script builds for the host architecture by default and writes the verified archive to `dist`. Install the corresponding Rust target and MSVC libraries before using `-Architecture arm64` or `-Architecture x64`.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.
