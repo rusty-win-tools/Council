@@ -404,77 +404,64 @@ impl Council {
         let mut changed = false;
         ScrollArea::vertical().id_salt("editors").show(ui, |ui| {
             for start in (0..count).step_by(columns) {
-                ui.columns(columns, |cells| {
+                let accent = |i: usize| t.series[(start + i + 1) % t.series.len()];
+                let frame = |i| p::card(t).stroke(egui::Stroke::new(1_f32, accent(i)));
+                p::framed_row(ui, columns, frame, |cells| {
                     for (j, ui) in cells.iter_mut().enumerate() {
                         let index = start + j;
                         let Some(answer) = self.doc.answers.get_mut(index) else {
                             break;
                         };
-                        let accent = t.series[(index + 1) % t.series.len()];
+                        let accent = accent(j);
                         let focus = self.focus == Some(index);
-                        let card =
-                            p::card(t)
-                                .stroke(egui::Stroke::new(1_f32, accent))
+                        let card = ui.push_id((self.editor_generation, index), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(letter(index).to_string())
+                                        .color(accent)
+                                        .font(p::bold(19.)),
+                                );
+                                changed |= ui
+                                    .add(
+                                        TextEdit::singleline(&mut answer.label)
+                                            .hint_text("Model or source")
+                                            .char_limit(MAX_LABEL)
+                                            .desired_width((ui.available_width() - 64.).max(60.)),
+                                    )
+                                    .changed();
+                                if count > 1
+                                    && p::glyph_button(ui, "\u{e74d}", "Remove answer…").clicked()
+                                {
+                                    self.confirmation = Some(Confirmation::Remove(index));
+                                }
+                            });
+                            ScrollArea::vertical()
+                                .id_salt("answer")
+                                .max_height(height)
+                                .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    ui.push_id((self.editor_generation, index), |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                RichText::new(letter(index).to_string())
-                                                    .color(accent)
-                                                    .font(p::bold(19.)),
-                                            );
-                                            changed |= ui
-                                                .add(
-                                                    TextEdit::singleline(&mut answer.label)
-                                                        .hint_text("Model or source")
-                                                        .char_limit(MAX_LABEL)
-                                                        .desired_width(
-                                                            (ui.available_width() - 64.).max(60.),
-                                                        ),
-                                                )
-                                                .changed();
-                                            if count > 1
-                                                && p::glyph_button(ui, "\u{e74d}", "Remove answer…")
-                                                    .clicked()
-                                            {
-                                                self.confirmation =
-                                                    Some(Confirmation::Remove(index));
-                                            }
-                                        });
-                                        ScrollArea::vertical()
-                                            .id_salt("answer")
-                                            .max_height(height)
-                                            .auto_shrink([false, false])
-                                            .show(ui, |ui| {
-                                                let editor = ui.add(
-                                                TextEdit::multiline(&mut answer.text)
-                                                    .char_limit(MAX_CHARS)
-                                                    .desired_width(f32::INFINITY)
-                                                    .desired_rows((height / 18.) as usize)
-                                                    .hint_text(
-                                                        "Paste one model’s original answer here…",
-                                                    ),
-                                            );
-                                                changed |= editor.changed();
-                                                if focus {
-                                                    editor.request_focus();
-                                                }
-                                            });
-                                        let n = answer.text.chars().count();
-                                        if n == MAX_CHARS {
-                                            ui.colored_label(
-                                                t.warning,
-                                                "Limit reached. Check for a cut-off paste.",
-                                            );
-                                        } else {
-                                            ui.label(p::small(
-                                                t,
-                                                format!("{n} / {MAX_CHARS} characters"),
-                                            ));
-                                        }
-                                    });
+                                    let editor = ui.add(
+                                        TextEdit::multiline(&mut answer.text)
+                                            .char_limit(MAX_CHARS)
+                                            .desired_width(f32::INFINITY)
+                                            .desired_rows((height / 18.) as usize)
+                                            .hint_text("Paste one model’s original answer here…"),
+                                    );
+                                    changed |= editor.changed();
+                                    if focus {
+                                        editor.request_focus();
+                                    }
                                 });
+                            let n = answer.text.chars().count();
+                            if n == MAX_CHARS {
+                                ui.colored_label(
+                                    t.warning,
+                                    "Limit reached. Check for a cut-off paste.",
+                                );
+                            } else {
+                                ui.label(p::small(t, format!("{n} / {MAX_CHARS} characters")));
+                            }
+                        });
                         if focus {
                             card.response.scroll_to_me(Some(Align::Center));
                             self.focus = None;
