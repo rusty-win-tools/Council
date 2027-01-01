@@ -11,7 +11,7 @@ public sealed partial class MainWindow
     private readonly TextBox search = new() { PlaceholderText = "Search excerpts or labels", MaxLength = 240 };
     private readonly ComboBox category = new() { MinWidth = 170, PlaceholderText = "Filter claims" };
     private readonly DispatcherTimer searchDelay = new() { Interval = TimeSpan.FromMilliseconds(220) };
-    private readonly ContentControl columnTitles = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new(12, 0, 12, 0) };
+    private readonly Border columnTitles = new();
     private readonly ListView claimList = new() { SelectionMode = ListViewSelectionMode.Single };
     private readonly StackPanel details = new() { Spacing = 10 };
     private readonly ScrollViewer evidence = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -51,27 +51,43 @@ public sealed partial class MainWindow
         var reset = IconButton("\uE711", "Clear search and reset claim filters");
         reset.Click += async (_, _) =>
         {
-            filtering = true;
-            searchDelay.Stop();
-            search.Text = "";
-            if (category.Items.Count != 0) category.SelectedIndex = 0;
-            filtering = false;
+            SelectFilter(0);
             await GuardAsync(() => ReadMapAsync(0));
         };
         evidence.Content = details;
-        evidence.Padding = new(0, 0, 10, 8);
-        var grid = new Grid { RowSpacing = 8 };
-        FrameworkElement[] children =
-        [
-            Row(category, search, Bar(reset, previous, next)), range, columnTitles, claimList, evidence
-        ];
-        for (int i = 0; i < children.Length; i++)
+        evidence.Padding = new(0, 0, 8, 0);
+        range.VerticalAlignment = VerticalAlignment.Center;
+        var controls = Stack(Row(category, search, reset), Row(previous, range, next));
+        controls.Spacing = 4;
+        var table = Card(Stack(controls, columnTitles, claimList));
+        table.VerticalAlignment = VerticalAlignment.Top;
+        const double breakpoint = 860;
+        var panes = RustyUi.Pair(table, evidence, breakpoint, 1.56);
+        var page = Scroll(panes);
+        void Fit()
         {
-            grid.RowDefinitions.Add(new() { Height = i < 3 ? GridLength.Auto : new(1, GridUnitType.Star) });
-            Grid.SetRow(children[i], i);
-            grid.Children.Add(children[i]);
+            bool stacked = panes.ActualWidth < breakpoint;
+            double height = page.ActualHeight - 10;
+            double available = height - controls.ActualHeight - columnTitles.ActualHeight - 52;
+            claimList.MaxHeight = stacked ? Math.Clamp(available * .54, 154, 430) : Math.Max(186, available);
+            evidence.MaxHeight = stacked ? double.PositiveInfinity : Math.Max(210, height);
         }
-        return grid;
+        page.SizeChanged += (_, _) => Fit();
+        controls.SizeChanged += (_, _) => Fit();
+        columnTitles.SizeChanged += (_, _) => Fit();
+        return page;
+    }
+
+    private void SelectFilter(int index)
+    {
+        filtering = true;
+        try
+        {
+            searchDelay.Stop();
+            search.Text = "";
+            if (index < category.Items.Count) category.SelectedIndex = index;
+        }
+        finally { filtering = false; }
     }
 
     private void SetFilters()
@@ -89,26 +105,19 @@ public sealed partial class MainWindow
                 category.Items.Add(new ComboBoxItem { Tag = name, Content = $"{name}  ·  {entry.GetProperty("count")}" });
             }
             category.SelectedIndex = 0;
-            columnTitles.Content = MatrixRow(null);
+            var header = RustyUi.Inset(MatrixRow(null));
+            header.Padding = new(12, 7, 14, 7);
+            columnTitles.Child = header;
         }
         finally { filtering = false; }
     }
 
     private Grid MatrixRow(JsonElement? row)
     {
-        var line = new Grid { ColumnSpacing = 6 };
-        void Cell(string text, GridLength width, bool centered = false)
-        {
-            var cell = row == null ? Label(text) : Caption(text);
-            cell.VerticalAlignment = VerticalAlignment.Center;
-            if (centered) cell.TextAlignment = TextAlignment.Center;
-            Grid.SetColumn(cell, line.ColumnDefinitions.Count);
-            line.ColumnDefinitions.Add(new() { Width = width });
-            line.Children.Add(cell);
-        }
-        Cell(row == null ? "Claim excerpt" : $"{row.Value.GetProperty("index").GetInt32() + 1}. {row.Value.GetProperty("title")}",
-            new(1, GridUnitType.Star));
-        Cell(row?.GetProperty("finding").ToString() ?? "Review hint", new(152));
+        var title = RustyUi.Cell(row == null ? "Claim excerpt" :
+            $"{row.Value.GetProperty("index").GetInt32() + 1}. {row.Value.GetProperty("title")}", muted: row == null);
+        var hint = RustyUi.Cell(row?.GetProperty("finding").ToString() ?? "Review hint", muted: true);
+        var positions = new List<(FrameworkElement, double)>();
         for (int i = 0; i < draft.Answers.Count; i++)
         {
             string text = ((char)('A' + i)).ToString();
@@ -117,9 +126,32 @@ public sealed partial class MainWindow
                 var cell = item.GetProperty("cells")[i];
                 text = cell.ValueKind == JsonValueKind.Null ? "—" : cell.ToString();
             }
-            Cell(text, new(32), true);
-            ToolTipService.SetToolTip(line.Children.Last(), draft.Answers[i].Label);
+            var ordinal = RustyUi.Cell(text, true, row == null || text == "—");
+            ToolTipService.SetToolTip(ordinal, draft.Answers[i].Label);
+            positions.Add((ordinal, 1));
         }
+        var numbers = RustyUi.Cells(positions.ToArray());
+        numbers.ColumnSpacing = 6;
+        var line = RustyUi.Cells((title, 1), (hint, 1), (numbers, 1));
+        line.ColumnSpacing = 8;
+        for (int i = 0; i < 3; i++) line.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        double numericWidth = 36 * positions.Count;
+        void Fit(double width)
+        {
+            bool compact = width < numericWidth + 328;
+            bool narrow = width < numericWidth + 148;
+            line.ColumnDefinitions[1].Width = new(compact ? 0 : 150);
+            line.ColumnDefinitions[2].Width = new(narrow ? 0 : numericWidth);
+            Grid.SetColumnSpan(title, compact ? 3 : 1);
+            Grid.SetColumn(hint, compact ? 0 : 1);
+            Grid.SetColumnSpan(hint, narrow ? 3 : compact ? 2 : 1);
+            Grid.SetRow(hint, compact ? 1 : 0);
+            Grid.SetColumn(numbers, narrow ? 0 : 2);
+            Grid.SetColumnSpan(numbers, narrow ? 3 : 1);
+            Grid.SetRow(numbers, narrow ? 2 : compact ? 1 : 0);
+        }
+        Fit(double.PositiveInfinity);
+        line.SizeChanged += (_, e) => Fit(e.NewSize.Width);
         return line;
     }
 
@@ -128,9 +160,13 @@ public sealed partial class MainWindow
         if (comparison.ValueKind != JsonValueKind.Object)
         {
             details.Children.Clear();
-            columnTitles.Content = null;
+            details.Children.Add(RustyUi.Empty("\uE8A1", "Compare answers first",
+                "Give each answer a unique label and text, then choose Compare or press Ctrl+Enter."));
+            columnTitles.Visibility = claimList.Visibility = Visibility.Collapsed;
+            previous.IsEnabled = next.IsEnabled = false;
             claimList.Items.Clear();
-            range.Text = "Add at least two complete answers, then compare to align claims locally.";
+            category.Items.Clear();
+            range.Text = "Council matches wording locally, not facts.";
         }
         await EnsureMapAsync();
         await ReadMapAsync(offset);
@@ -159,20 +195,25 @@ public sealed partial class MainWindow
             int index = row.GetProperty("index").GetInt32();
             var item = new ListViewItem
             {
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = index, Content = MatrixRow(row)
+                Style = StyleFor("ResultItem"), Tag = index, Content = MatrixRow(row)
             };
-            AutomationProperties.SetName(item, $"Row {index + 1}. {row.GetProperty("finding")}. {row.GetProperty("title")}");
+            var claims = row.GetProperty("cells").EnumerateArray().Select((value, i) =>
+                $"{draft.Answers[i].Label}: {(value.ValueKind == JsonValueKind.Null ? "no match" : $"claim {value}")}");
+            AutomationProperties.SetName(item, $"Row {index + 1}. {row.GetProperty("finding")}. {row.GetProperty("title")}. {string.Join("; ", claims)}");
             ToolTipService.SetToolTip(item, row.GetProperty("title").ToString());
             if (index == currentClaim) select = claimList.Items.Count;
             claimList.Items.Add(item);
         }
-        range.Text = total == 0 ? "No matches. Clear the search or choose another filter." :
-            $"{start + 1}–{start + claimList.Items.Count} of {total}  ·  Each letter is an answer. Numbers are claim positions. A dash means no match.";
+        columnTitles.Visibility = claimList.Visibility = ShowIf(claimList.Items.Count > 0);
+        range.Text = total == 0 ? "0 matching claims" :
+            $"{start + 1}–{start + claimList.Items.Count} of {total}  ·  Letters identify answers. Numbers are claim positions. A dash means no match.";
         if (claimList.Items.Count > 0)
         {
             claimList.SelectedIndex = select;
             claimList.ScrollIntoView(claimList.Items[select]);
         }
+        else details.Children.Add(RustyUi.Empty("\uE721", "No matching claims",
+            "Clear the search or choose another filter. Export still includes all rows."));
     }
 
     private async Task ReadDetailAsync(int index)
@@ -184,27 +225,34 @@ public sealed partial class MainWindow
         currentClaim = index;
         evidence.ChangeView(null, 0, null, true);
         details.Children.Clear();
-        details.Children.Add(Heading($"Row {index + 1}  ·  {detail.GetProperty("finding")}"));
+        details.Children.Add(WrappedLabel($"Row {index + 1}  ·  {detail.GetProperty("finding")}"));
         details.Children.Add(Note($"{detail.GetProperty("matched")} of {draft.Answers.Count} answers  ·  Check the originals. Matching wording is not a verdict."));
         string common = detail.GetProperty("common").ToString();
         if (common.Length > 0) details.Children.Add(Note("Common stems: " + common));
         int i = 0;
+        var passages = new List<Border>();
         foreach (var source in detail.GetProperty("claims").EnumerateArray())
         {
             int answer = i++;
             string name = source.GetProperty("name").ToString();
             var match = source.GetProperty("match");
             var open = ActionButton("Read original", () => ShowSourceAsync(name, draft.Answers[answer].Text, match));
-            var card = Stack(Row(open, Label(name), new Grid()));
+            AutomationProperties.SetName(open, $"Read original: {name}");
+            var card = Stack(Row(new Grid(), WrappedLabel(name), open));
             if (match.ValueKind == JsonValueKind.Null) card.Children.Add(Note("No matching claim. This is not a denial."));
             else
             {
                 card.Children.Add(Body(match.GetProperty("excerpt").ToString()));
                 card.Children.Add(Note($"Line {match.GetProperty("line")}  ·  Claim {match.GetProperty("ordinal")}  ·  {match.GetProperty("cues")}"));
             }
-            details.Children.Add(Card(card));
+            passages.Add(Card(card));
         }
-        details.Children.Add(Note(comparison.GetProperty("method").ToString()));
+        details.Children.Add(RustyUi.Tiles(passages, 292, 2));
+        details.Children.Add(new Expander
+        {
+            Header = "How claims are matched", Content = Note(comparison.GetProperty("method").ToString()),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
+        });
     }
 
     private async Task ShowSourceAsync(string name, string text, JsonElement match)
@@ -244,7 +292,7 @@ public sealed partial class MainWindow
         view.MaxHeight = Math.Max(180, Root.ActualHeight - 290);
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = name, Content = view,
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = name, Content = view,
             PrimaryButtonText = "Copy answer", CloseButtonText = "Close", DefaultButton = ContentDialogButton.Close
         };
         hostDialog = true;
