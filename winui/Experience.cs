@@ -27,7 +27,7 @@ public sealed partial class MainWindow
     private static readonly JsonSerializerOptions DraftJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly DispatcherTimer autosave = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly SemaphoreSlim operations = new(1, 1);
-    private readonly StackPanel answers = new() { Spacing = 14 };
+    private readonly Border answers = new();
     private readonly ContentControl answerEditor = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock saveState = Note("Opening your draft…");
     private readonly TextBlock reviewSaveState = Note("");
@@ -75,8 +75,21 @@ public sealed partial class MainWindow
             Edited(false);
         };
         var guidance = Note("Paste or drop 2–8 answers. UTF-8 .txt and Markdown are read as text. Original files stay unchanged.");
-        var panel = Stack(working, Card(Stack(topic, guidance,
-            Row(Bar(ActionButton("Save draft", SaveDraftAsync), history), saveState, ActionButton("Start over", ResetAsync)))), answers);
+        var draftTools = Stack(RustyUi.Toolbar(ActionButton("Save draft", SaveDraftAsync), history,
+            ActionButton("Start over", ResetAsync)), saveState);
+        draftTools.VerticalAlignment = VerticalAlignment.Center;
+        var context = Card(RustyUi.Pair(Stack(topic, guidance), draftTools, 680, 1.48));
+        var panel = Stack(working, context, answers);
+        AutomationProperties.SetName(working, "Processing answers");
+        void FitEditors()
+        {
+            double height = Math.Clamp(answerEditor.ActualHeight - context.ActualHeight - 136, 165,
+                answerFields.Count > 2 || answers.ActualWidth < 620 ? 276 : 720);
+            foreach (var field in answerFields) field.Height = height;
+        }
+        answerEditor.SizeChanged += (_, _) => FitEditors();
+        answers.SizeChanged += (_, _) => FitEditors();
+        context.SizeChanged += (_, _) => FitEditors();
         PageSurface.AllowDrop = true;
         PageSurface.DragOver += (_, args) =>
         {
@@ -99,12 +112,12 @@ public sealed partial class MainWindow
         answerEditor.Content = Scroll(panel);
         answerEditor.VerticalContentAlignment = VerticalAlignment.Stretch;
         answerEditor.IsEnabled = notes.IsEnabled = false;
-        AddPage("Answers", "\uE8A5", answerEditor, LoadAsync, Bar(
+        AddPage("Answers", "\uE8A5", answerEditor, LoadAsync, RustyUi.Toolbar(
             addAnswer, ActionButton("Import files…", PickAnswersAsync), ActionButton("Compare", CompareAsync, true)));
         AddPage("Claim map", "\uE8A1", ClaimMap(), ShowMapAsync,
-            Bar(ActionButton("Edit answers", () => { GoTo(0); return Task.CompletedTask; }),
+            RustyUi.Toolbar(ActionButton("Edit answers", () => { GoTo(0); return Task.CompletedTask; }),
                 ActionButton("Review", () => { GoTo(2); return Task.CompletedTask; }, true)));
-        AddPage("Review", "\uE8BD", ReviewPage(), ShowReviewAsync, ActionButton("Preview export", PreviewAsync, true));
+        AddPage("Review", "\uE8BD", ReviewPage(), ShowReviewAsync, reviewActions);
         AddAccelerator(VirtualKey.O, VirtualKeyModifiers.Control, async () => await GuardAsync(PickAnswersAsync));
         AddAccelerator(VirtualKey.N, VirtualKeyModifiers.Control, async () => await GuardAsync(() => EditAsync("add")));
         AddAccelerator(VirtualKey.Enter, VirtualKeyModifiers.Control, async () => await GuardAsync(CompareAsync));
@@ -121,14 +134,6 @@ public sealed partial class MainWindow
     {
         var panel = new StackPanel { Spacing = 10 };
         foreach (var item in items) panel.Children.Add(item);
-        return panel;
-    }
-
-    private static StackPanel Bar(params UIElement[] items)
-    {
-        var panel = Stack(items);
-        panel.Orientation = Orientation.Horizontal;
-        panel.Spacing = 8;
         return panel;
     }
 
@@ -161,16 +166,12 @@ public sealed partial class MainWindow
         };
     }
 
-    private static Grid Columns(params FrameworkElement[] children)
+    private static TextBlock WrappedLabel(string text)
     {
-        var grid = new Grid { ColumnSpacing = 12 };
-        foreach (var child in children)
-        {
-            Grid.SetColumn(child, grid.ColumnDefinitions.Count);
-            grid.ColumnDefinitions.Add(new());
-            grid.Children.Add(child);
-        }
-        return grid;
+        var label = Label(text);
+        label.TextTrimming = TextTrimming.None;
+        label.TextWrapping = TextWrapping.Wrap;
+        return label;
     }
 
     private JsonElement Snapshot() => JsonSerializer.SerializeToElement(draft, DraftJson);
@@ -203,14 +204,12 @@ public sealed partial class MainWindow
         try
         {
             draft = document.Deserialize<CouncilDraft>(DraftJson) ?? throw new InvalidDataException("Unreadable draft.");
-            answers.Children.Clear();
             answerFields.Clear();
             addAnswer.IsEnabled = draft.Answers.Count < 8;
             topic.Text = draft.Topic;
             notes.Text = draft.Notes;
-            for (int i = 0; i < draft.Answers.Count; i += 2)
-                answers.Children.Add(i + 1 < draft.Answers.Count
-                    ? Columns(AnswerCard(i), AnswerCard(i + 1)) : AnswerCard(i));
+            answers.Child = RustyUi.Tiles(Enumerable.Range(0, draft.Answers.Count).Select(AnswerCard), 304,
+                draft.Answers.Count > 4 ? 3 : 2);
             revision++;
             persisted = revision;
             saveFailed = false;
@@ -229,13 +228,13 @@ public sealed partial class MainWindow
         LimitText(label, 48, $"answer {letter}’s label");
         var text = new TextBox
         {
-            AcceptsReturn = true, Text = answer.Text, TextWrapping = TextWrapping.Wrap, MinHeight = 200, MaxHeight = 328,
+            AcceptsReturn = true, Text = answer.Text, TextWrapping = TextWrapping.Wrap, MinHeight = 165, Height = 200,
             PlaceholderText = $"Paste answer {letter} here…"
         };
         answerFields.Add(text);
         AutomationProperties.SetName(label, $"Answer {letter} label");
         AutomationProperties.SetName(text, $"Answer {letter} text");
-        var count = Note(CharacterCount(answer.Text));
+        var count = RustyUi.Cell(CharacterCount(answer.Text), true, true);
         LimitText(text, 32000, $"answer {letter}");
         label.TextChanged += (_, _) =>
         {
@@ -258,7 +257,7 @@ public sealed partial class MainWindow
             if (await ConfirmAsync("Remove answer?", $"Remove “{answer.Label}” from this draft? Input files are unaffected.", "Remove"))
                 await EditAsync("remove", index);
         });
-        return Card(Stack(Row(Heading(letter.ToString()), label, remove), text, count));
+        return Card(Stack(Row(RustyUi.Badge(letter.ToString()), label, remove), text, count));
     }
 
     private static string CharacterCount(string text)
@@ -395,7 +394,7 @@ public sealed partial class MainWindow
             string label = $"{item.GetProperty("slot")}  ·  {item.GetProperty("label")}";
             var entry = new Expander
             {
-                Header = Stack(Label(label), Note($"{item.GetProperty("length").GetInt32():N0} characters")),
+                Header = Stack(WrappedLabel(label), Note($"{item.GetProperty("length").GetInt32():N0} characters")),
                 Content = Stack(Note(item.GetProperty("source").ToString()), Body(item.GetProperty("text").ToString())),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
@@ -406,7 +405,7 @@ public sealed partial class MainWindow
         content.MaxHeight = Math.Max(160, Root.ActualHeight - 300);
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = "Add these answers?", Content = content,
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme, Title = "Add these answers?", Content = content,
             PrimaryButtonText = "Import", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
         hostDialog = true;
