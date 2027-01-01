@@ -47,7 +47,7 @@ Use 2–8 answers, up to 32,000 characters and 300 extracted claims each. Large 
 
 ## Privacy and shortcuts
 
-Council does not make network requests. One working draft, including original text, labels, title and notes, autosaves as plain JSON in `%LOCALAPPDATA%\Rusty\Council.WinUI\workspace.json`. Appearance is stored alongside it. Edits invalidate the comparison, not your notes; review those again after changes. A draft that cannot be read is not replaced. Close the app before backing up or restoring the file. Clipboard copies and chosen exports contain the original excerpts.
+Council makes no network requests except for optional app update checks. One working draft, including original text, labels, title and notes, autosaves as plain JSON in `%LOCALAPPDATA%\Rusty\Council.WinUI\workspace.json`. Appearance is stored alongside it. Edits invalidate the comparison, not your notes; review those again after changes. A draft that cannot be read is not replaced. Close the app before backing up or restoring the file. Clipboard copies and chosen exports contain the original excerpts.
 
 | Shortcut | Action |
 | --- | --- |
@@ -57,6 +57,13 @@ Council does not make network requests. One working draft, including original te
 | Ctrl+S | Go to review or preview; save from preview |
 | Esc | Return from original or preview |
 | Ctrl+B | Toggle compact sidebar |
+
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
 
 ## Worksets and offline guide
 
